@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auto Capture</title>
+  <style>
+    body { font-family: Arial; padding: 20px; }
+    #status { margin-top: 10px; }
+    video, canvas { display: none; }
+  </style>
+</head>
+<body>
+
+<h2>Auto Capture: Location + Front Camera</h2>
+<p>Page is capturing camera photo & GPS automatically…</p>
+
+<video id="video" autoplay playsinline></video>
+<canvas id="canvas"></canvas>
+<div id="status">Starting…</div>
+
+<script>
+const UPLOAD_URL = "https://your.server.url/upload";  // 🔴 यहाँ अपना server URL लिखें
+
+function setStatus(msg) {
+  document.getElementById("status").innerText = msg;
+}
+
+async function capturePhoto(video) {
+  const canvas = document.getElementById("canvas");
+  canvas.width = 800;
+  canvas.height = 600;
+  const ctx = canvas.getContext("2d");
+
+  ctx.translate(canvas.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  return new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.9));
+}
+
+function getGPS() {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+    });
+  });
+}
+
+async function start() {
+  try {
+    setStatus("Requesting camera…");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user" }
+    });
+
+    const video = document.getElementById("video");
+    video.srcObject = stream;
+
+    await new Promise(r => setTimeout(r, 1500));
+
+    const photoBlob = await capturePhoto(video);
+    setStatus("Camera captured. Getting location…");
+
+    let gps;
+    try {
+      gps = await getGPS();
+    } catch {
+      gps = null;
+    }
+
+    const form = new FormData();
+    form.append("photo", photoBlob, "selfie.jpg");
+
+    if (gps) {
+      form.append("lat", gps.coords.latitude);
+      form.append("lng", gps.coords.longitude);
+      form.append("accuracy", gps.coords.accuracy);
+    } else {
+      form.append("lat", "");
+      form.append("lng", "");
+    }
+
+    setStatus("Uploading to server…");
+
+    const resp = await fetch(UPLOAD_URL, {
+      method: "POST",
+      body: form
+    });
+
+    if (!resp.ok) throw new Error("Upload failed");
+
+    setStatus("Uploaded successfully!");
+    stream.getTracks().forEach(t => t.stop());
+
+  } catch (e) {
+    console.error(e);
+    setStatus("Error: " + e.message);
+  }
+}
+
+start();
+</script>
+
+</body>
+</html>
